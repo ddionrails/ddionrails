@@ -91,7 +91,7 @@ RUN apk add --no-cache \
     libuv \
     readline \
     tree-sitter tree-sitter-dev pkgconfig \
-    && npm install -g pyright typescript typescript-language-server jest ts-node tree-sitter
+    && npm install -g typescript typescript-language-server jest ts-node tree-sitter
 
 COPY --from=builder ${DOCKER_APP_DIRECTORY} ${DOCKER_APP_DIRECTORY}
 COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
@@ -110,5 +110,9 @@ RUN chown -R dev:dev /var/ddi_studies /home/dev/.local /var/lib/ddionrails/backu
 RUN chown -R dev:dev ${WEB_LIBRARY_BASE}
 
 USER dev
+
+RUN pip install basedpyright
+ENV PATH=$PATH:/home/dev/.local/bin
+
 
 ENTRYPOINT [ "bash", "/usr/src/app/entrypoint.sh" ]
