@@ -182,3 +182,12 @@ div.sui-select__placeholder {
 
 .inner-html-in-text::before{content: " ";}
 .inner-html-in-text::after{content: " ";}
+
+.search-interface {
+  display: flex;
+  flex-direction: column;
+}
+
+.loading-spinner {
+  align-self: center;
+}

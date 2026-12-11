@@ -1,45 +1,57 @@
-import React, { Dispatch, ReactNode, SetStateAction, useState } from "react";
+import React, {
+  Dispatch,
+  ReactNode,
+  SetStateAction,
+  useEffect,
+  useState,
+} from "react";
 
 const PAGE_START = 0;
 const PAGE_SIZE = 20;
 const ELASTIC_MAX_SIZE = 10000;
 
+// TODO: Refactor, tidy up a bit
+
+type FacetFilter = {
+  terms: Record<string, string[]>;
+};
+
 export function SemanticVariableSearch({ language }: { language: string }) {
   const [results, setResults] = useState<Array<ReactNode>>([<li key={1} />]);
-  const [startResult, setStartResult] = useState<number>(PAGE_START);
-  const [endResult, setEndResult] = useState<number>(ELASTIC_MAX_SIZE);
+  const [facets, setFacets] = useState<Array<ReactNode>>([<div key={1} />]);
+  const [facetSearch, setFacetSearch] = useState<FacetFilter>({ terms: {} });
+  const [searching, setSearching] = useState<boolean>(false);
+  useEffect(() => {
+    getFacets(language, setFacets, setFacetSearch);
+  }, [results, language]);
   return (
-    <div>
+    <div className="search-interface">
       <SearchBox
         language={language}
+        facetSearch={facetSearch}
         setResult={setResults}
-        setStartResult={setStartResult}
-        setEndResult={setEndResult}
+        setSearching={setSearching}
       />
-      <ContentBox
-        language={language}
-        results={results}
-        startResult={startResult}
-        endResult={endResult}
-        setResult={setResults}
-        setStartResult={setStartResult}
-        setEndResult={setEndResult}
-      />
+      <div className={`loading-spinner ${searching ? "" : "hidden"}`}>
+        <div className="spinner-border" role="status">
+          <span className="sr-only">Loading...</span>
+        </div>
+      </div>
+      <ContentBox results={results} facets={facets} />
     </div>
   );
 }
 
-
 function SearchBox({
   language,
+  facetSearch,
   setResult,
-  setStartResult,
-  setEndResult,
+  setSearching,
 }: {
   language: string;
+  facetSearch: FacetFilter;
   setResult: any;
-  setStartResult: any;
-  setEndResult: Dispatch<SetStateAction<number>>;
+  setSearching: any;
 }) {
   return (
     <div className="sui-layout-header">
@@ -49,14 +61,11 @@ function SearchBox({
           id="search-input-field"
           placeholder={language == "en" ? "Search" : "Suche"}
           onKeyDown={(event) => {
-            setStartResult(PAGE_START);
-            searchWithEnter(
-              event,
-              setResult,
-              setEndResult,
-              PAGE_START,
-              language,
-            );
+            if (event.key != "Enter") {
+              return;
+            }
+            setSearching(true);
+            search(facetSearch, setResult, setSearching, language);
           }}
         ></input>
         <input
@@ -66,8 +75,8 @@ function SearchBox({
           className="button sui-search-box__submit"
           value="Search"
           onClick={() => {
-            setStartResult(PAGE_START);
-            search(setResult, setEndResult, PAGE_START, language);
+            setSearching(true);
+            search(facetSearch, setResult, setSearching, language);
           }}
         />
       </div>
@@ -75,104 +84,176 @@ function SearchBox({
   );
 }
 
-function ContentBox({
-  language,
-  results,
-  startResult,
-  endResult,
-  setResult,
-  setStartResult,
-  setEndResult,
-}: {
-  language: string;
-  results: any;
-  startResult: number;
-  endResult: number;
-  setResult: Dispatch<SetStateAction<Array<ReactNode>>>;
-  setStartResult: Dispatch<SetStateAction<number>>;
-  setEndResult: Dispatch<SetStateAction<number>>;
-}) {
+type FacetData = {
+  count: number;
+  label: string;
+  label_de: string;
+  type: string;
+};
+
+async function getAnalysisUnits() {
+  const response = await fetch("/elastic/variables/_search", {
+    method: "POST",
+    body: JSON.stringify({
+      size: 0,
+      aggs: {
+        analysis_unit: {
+          composite: {
+            size: 100,
+            sources: [
+              {
+                label: {
+                  terms: {
+                    field: "analysis_unit.label",
+                  },
+                },
+              },
+              {
+                label_de: {
+                  terms: {
+                    field: "analysis_unit.label_de",
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    }),
+    headers: {
+      "Content-type": "application/json; charset=UTF-8",
+    },
+  });
+
+  const content = await response.json();
+  const output: Array<FacetData> = [];
+  for (const bucket of content?.aggregations?.analysis_unit?.buckets) {
+    output.push({
+      count: bucket.doc_count,
+      label: bucket.key.label,
+      label_de: bucket.key.label_de,
+      type: "analysis_unit",
+    });
+  }
+  return output;
+}
+
+async function getFacets(
+  language: string,
+  setFacets: Dispatch<SetStateAction<Array<ReactNode>>>,
+  setFacetSearch: Dispatch<SetStateAction<FacetFilter>>,
+) {
+  const facets: ReactNode[] = [];
+  const analysisUnits = await getAnalysisUnits();
+  const analysisUnitFacets: ReactNode[] = [];
+  analysisUnits.forEach((unit, index) => {
+    analysisUnitFacets.push(
+      constructFacetItem(language, unit, index, setFacetSearch),
+    );
+  });
+  facets.push(facetContainer(analysisUnitFacets, 1));
+  setFacets(facets);
+}
+
+function updateFacetSearch(
+  facetData: FacetData,
+  setFacetSearch: Dispatch<SetStateAction<FacetFilter>>,
+  checked: boolean,
+) {
+  if (!checked) {
+    setFacetSearch((current) => {
+      return searchAndRemoveFacet(facetData, current);
+    });
+  } else {
+    setFacetSearch((current) => {
+      return addFacet(facetData, current);
+    });
+  }
+}
+
+function searchAndRemoveFacet(
+  facetData: FacetData,
+  facetSetting: FacetFilter,
+): FacetFilter {
+  const facetKey = `${facetData.type}.label`;
+  const filters: Array<string> = facetSetting.terms[facetKey];
+  facetSetting.terms[facetKey] = filters.filter(
+    (element) => element !== facetData.label,
+  );
+  if (facetSetting.terms[facetKey].length === 0) {
+    delete facetSetting.terms[facetKey];
+  }
+  return facetSetting;
+}
+
+function addFacet(
+  facetData: FacetData,
+  facetSetting: FacetFilter,
+): FacetFilter {
+  const facetKey = `${facetData.type}.label`;
+  if (!(facetKey in facetSetting.terms)) {
+    facetSetting.terms[facetKey] = [];
+  }
+  facetSetting.terms[facetKey].push(facetData.label);
+  return facetSetting;
+}
+
+function constructFacetItem(
+  language: string,
+  facetData: FacetData,
+  key: number,
+  setFacetSearch: Dispatch<SetStateAction<FacetFilter>>,
+): ReactNode {
   return (
-    <div className="sui-layout-main">
-      <ul className="sui-results-container" id="results-container">
-        {results}
-      </ul>
-      <div className="sui-layout-main-footer">
-        <ul className="rc-pagination sui-paging">
-          <li
-            className={
-              startResult === PAGE_START
-                ? "rc-pagination-prev rc-pagination-disabled"
-                : "rc-pagination-prev "
-            }
-            aria-disabled="true"
-          >
-            <button
-              type="button"
-              aria-label="prev page"
-              className="rc-pagination-item-link"
-              disabled={false}
-              onClick={() => {
-                if (startResult > PAGE_START) {
-                  setStartResult(startResult - PAGE_SIZE);
-                  search(
-                    setResult,
-                    setEndResult,
-                    startResult - PAGE_SIZE,
-                    language,
-                  );
-                }
-              }}
-            ></button>
-          </li>
-          <li
-            title="1"
-            className="rc-pagination-item rc-pagination-item-1 rc-pagination-item-active hidden"
-          >
-            <a rel="nofollow">1</a>
-          </li>
-          <li
-            className={
-              endResult - startResult > PAGE_SIZE
-                ? "rc-pagination-next"
-                : "rc-pagination-next rc-pagination-disabled"
-            }
-            aria-disabled="false"
-          >
-            <button
-              type="button"
-              aria-label="next page"
-              className="rc-pagination-item-link"
-              onClick={() => {
-                if (endResult - (startResult + PAGE_SIZE) > 0) {
-                  setStartResult(startResult + PAGE_SIZE);
-                  search(
-                    setResult,
-                    setEndResult,
-                    startResult + PAGE_SIZE,
-                    language,
-                  );
-                }
-              }}
-            ></button>
-          </li>
-          <li className="rc-pagination-options"></li>
-        </ul>
+    <label
+      htmlFor="example_facet_StudieSOEP-Core"
+      className="sui-multi-checkbox-facet__option-label"
+      key={key}
+    >
+      <div className="sui-multi-checkbox-facet__option-input-wrapper">
+        <input
+          data-transaction-name="facet - Studie"
+          id="example_facet_StudieSOEP-Core"
+          type="checkbox"
+          onChange={(event) => {
+            updateFacetSearch(facetData, setFacetSearch, event.target.checked);
+          }}
+          className="sui-multi-checkbox-facet__checkbox"
+        ></input>
+        <span className="sui-multi-checkbox-facet__input-text">
+          {language === "de" ? facetData.label_de : facetData.label}
+        </span>
       </div>
-    </div>
+      <span className="sui-multi-checkbox-facet__option-count">
+        {facetData.count}
+      </span>
+    </label>
   );
 }
 
-function searchWithEnter(
-  event: React.KeyboardEvent<HTMLInputElement>,
-  setResult: Dispatch<SetStateAction<Array<ReactNode>>>,
-  setEndResult: Dispatch<SetStateAction<number>>,
-  startResult: number,
-  language: string,
-) {
-  if (event.key === "Enter") {
-    search(setResult, setEndResult, startResult, language);
-  }
+function facetContainer(facets: ReactNode[], key: number) {
+  return (
+    <fieldset className="sui-facet" key={key}>
+      <legend className="sui-facet__title">Analysis Unit</legend>
+      <div className="sui-multi-checkbox-facet">{facets}</div>
+    </fieldset>
+  );
+}
+
+function ContentBox({ results, facets }: { results: any; facets: any }) {
+  return (
+    <div className="sui-layout-body">
+      <div className="sui-layout-body__inner">
+        <div className="sui-layout-sidebar">{facets}</div>
+        <div className="sui-layout-main">
+          <ul className="sui-results-container" id="results-container">
+            {results}
+          </ul>
+          <div className="sui-layout-main-footer"></div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -258,9 +339,9 @@ function updateURL(searchTerm: string) {
 }
 
 async function search(
+  facetSearch: FacetFilter,
   setResult: Dispatch<SetStateAction<Array<ReactNode>>>,
-  setEndResult: Dispatch<SetStateAction<number>>,
-  startResult: number,
+  setSearching: Dispatch<SetStateAction<boolean>>,
   language: string,
 ) {
   const inputElement = document.getElementById(
@@ -276,14 +357,41 @@ async function search(
 
   updateURL(inputText);
 
-  const response = await fetch(`/api/search/variables_semantic/?q=${inputText}`, {
-    method: "GET",
+  const response = await fetch(
+    `/api/search/variables_semantic/?q=${inputText}`,
+    {
+      method: "GET",
+      headers: {
+        "Content-type": "application/json; charset=UTF-8",
+      },
+    },
+  );
+  const embeddingService = await response.json();
+
+  const payload = {
+    size: 20,
+    knn: {
+      field: "embedding",
+      query_vector: embeddingService.embedding,
+      k: 15,
+      num_candidates: 100,
+      filter: facetSearch,
+    },
+  };
+
+  if (Object.keys(facetSearch.terms).length === 0) {
+    delete payload.knn.filter;
+  }
+
+  const searchResponse = await fetch(`/elastic/variables/_search`, {
+    method: "POST",
+    body: JSON.stringify(payload),
     headers: {
       "Content-type": "application/json; charset=UTF-8",
     },
   });
-  response.json().then((content: any) => {
-    setEndResult(content["hits"]["total"]["value"]);
+  setSearching(false);
+  searchResponse.json().then((content: any) => {
     setResult(RenderResults(content, language, inputText));
   });
 }

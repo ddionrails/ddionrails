@@ -75,6 +75,7 @@ class VariableSemanticSearch(APIView):
     permission_classes = []
 
 
+    @method_decorator(cache_page(60 * 2))
     def get(self, request):
 
         client = Elasticsearch(ELASTICSEARCH_FULL_HOST)
@@ -84,6 +85,8 @@ class VariableSemanticSearch(APIView):
         )
 
         vector = EmbeddingService.embed(query)
+
+        return Response({"embedding": vector})
         search = (
             Search()
             .using(client)

@@ -304,7 +304,7 @@ function App() {
               {language === "de" ? "Variablennamen" : "Variable name search"}
             </LinkWithQuery>
             <LinkWithQuery to="/semantic-variable">
-              <i className="fa-solid fa-terminal"></i>{" "}
+              <i className="fa-solid fa-circle-nodes"></i>{" "}
               {language === "de" ? "Semantische Variablensuche" : "Semantic Variable search"}
             </LinkWithQuery>
           </div>
