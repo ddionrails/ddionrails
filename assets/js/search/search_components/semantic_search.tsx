@@ -352,6 +352,10 @@ async function search(
   ) as HTMLInputElement;
 
   const inputText = inputElement.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if ( !inputText){
+    setSearching(false)
+    return
+  }
   if (inputText.trim() === "") {
     updateURL("");
     setResult([<></>]);
