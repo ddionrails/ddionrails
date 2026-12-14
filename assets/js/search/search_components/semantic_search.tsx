@@ -303,7 +303,9 @@ function RenderResults(
         </div>
         <div className="sui-result__body">
           <p>
-            Study: {metadata.study.label} | Dataset:{" "}
+            Study: {metadata.study.label} | 
+            Dataset:{" "} {metadata.dataset.name} | 
+            Dataset label: {" "}
             <span
               data-en={metadata.dataset.label}
               data-de={metadata.dataset.label_de}
