@@ -217,6 +217,7 @@ function constructFacetItem(
           type="checkbox"
           onChange={(event) => {
             updateFacetSearch(facetData, setFacetSearch, event.target.checked);
+            document.getElementById("search-submit-button")?.click();
           }}
           className="sui-multi-checkbox-facet__checkbox"
         ></input>
