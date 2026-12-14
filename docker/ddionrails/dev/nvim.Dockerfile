@@ -41,6 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     zlib1g-dev \
     tree-sitter-cli \
+    ripgrep \
 	&& pip install --no-cache-dir poetry poetry-plugin-export \
 	&& poetry export --with dev --without-hashes -f requirements.txt > Requirements.txt \
 	&& pip install --no-cache-dir -r Requirements.txt 
