@@ -223,7 +223,7 @@ function constructFacetItem(
           data-transaction-name="facet - Studie"
           id="example_facet_StudieSOEP-Core"
           type="checkbox"
-          checked={checked}
+          defaultChecked={checked}
           onChange={(event) => {
             updateFacetSearch(facetData, setFacetSearch, event.target.checked);
             document.getElementById("search-submit-button")?.click();
