@@ -143,12 +143,14 @@ async function getFacets(
   setFacets: Dispatch<SetStateAction<Array<ReactNode>>>,
   setFacetSearch: Dispatch<SetStateAction<FacetFilter>>,
 ) {
+  const searchParams = new URLSearchParams(window.location.search);
   const facets: ReactNode[] = [];
   const analysisUnits = await getAnalysisUnits();
   const analysisUnitFacets: ReactNode[] = [];
   analysisUnits.forEach((unit, index) => {
+    const checked = searchParams.getAll(unit.type).includes(unit.label);
     analysisUnitFacets.push(
-      constructFacetItem(language, unit, index, setFacetSearch),
+      constructFacetItem(language, unit, index, checked, setFacetSearch),
     );
   });
   facets.push(facetContainer(analysisUnitFacets, 1));
@@ -183,6 +185,7 @@ function searchAndRemoveFacet(
   if (facetSetting.terms[facetKey].length === 0) {
     delete facetSetting.terms[facetKey];
   }
+  updateURL(facetData.type, facetData.label, true);
   return facetSetting;
 }
 
@@ -195,6 +198,7 @@ function addFacet(
     facetSetting.terms[facetKey] = [];
   }
   facetSetting.terms[facetKey].push(facetData.label);
+  updateURL(facetData.type, facetData.label);
   return facetSetting;
 }
 
@@ -202,8 +206,12 @@ function constructFacetItem(
   language: string,
   facetData: FacetData,
   key: number,
+  checked: boolean,
   setFacetSearch: Dispatch<SetStateAction<FacetFilter>>,
 ): ReactNode {
+  if (checked) {
+    updateFacetSearch(facetData, setFacetSearch, checked);
+  }
   return (
     <label
       htmlFor="example_facet_StudieSOEP-Core"
@@ -215,6 +223,7 @@ function constructFacetItem(
           data-transaction-name="facet - Studie"
           id="example_facet_StudieSOEP-Core"
           type="checkbox"
+          checked={checked}
           onChange={(event) => {
             updateFacetSearch(facetData, setFacetSearch, event.target.checked);
             document.getElementById("search-submit-button")?.click();
@@ -303,9 +312,8 @@ function RenderResults(
         </div>
         <div className="sui-result__body">
           <p>
-            Study: {metadata.study.label} | 
-            Dataset:{" "} {metadata.dataset.name} | 
-            Dataset label: {" "}
+            Study: {metadata.study.label} | Dataset: {metadata.dataset.name} |
+            Dataset label:{" "}
             <span
               data-en={metadata.dataset.label}
               data-de={metadata.dataset.label_de}
@@ -328,15 +336,30 @@ function RenderResults(
   return output;
 }
 
-function updateURL(searchTerm: string) {
+function updateURL(
+  paramName: string,
+  searchTerm: string,
+  remove: boolean = false,
+) {
   const urlParams = new URLSearchParams(window.location.search);
   const baseURL = window.location.origin + window.location.pathname;
   if (!searchTerm) {
-    urlParams.delete("q");
+    urlParams.delete(paramName);
     window.history.replaceState({}, "", baseURL + "?" + urlParams.toString());
     return;
   }
-  urlParams.set("q", searchTerm);
+  if (remove) {
+    urlParams.delete(paramName, searchTerm);
+    window.history.replaceState({}, "", baseURL + "?" + urlParams.toString());
+    return;
+  }
+
+  // So that different actions don't duplicate the same q or facet
+  if (!urlParams.getAll(paramName).includes(searchTerm)) {
+    urlParams.append(paramName, searchTerm);
+  } else {
+    urlParams.set(paramName, searchTerm);
+  }
   window.history.replaceState({}, "", baseURL + "?" + urlParams.toString());
   return;
 }
@@ -352,17 +375,17 @@ async function search(
   ) as HTMLInputElement;
 
   const inputText = inputElement.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if ( !inputText){
-    setSearching(false)
-    return
+  if (!inputText) {
+    setSearching(false);
+    return;
   }
   if (inputText.trim() === "") {
-    updateURL("");
+    updateURL("q", "");
     setResult([<></>]);
     return;
   }
 
-  updateURL(inputText);
+  updateURL("q", inputText);
 
   const response = await fetch(
     `/api/search/variables_semantic/?q=${inputText}`,
