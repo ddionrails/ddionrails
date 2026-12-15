@@ -10,8 +10,29 @@ const PAGE_START = 0;
 const PAGE_SIZE = 20;
 const ELASTIC_MAX_SIZE = 10000;
 
+type FacetDataType = {
+  type: string;
+  label: string;
+  label_de: string;
+};
+
+const FacetMetaData = [
+  {
+    type: "analysis_unit",
+    label: "Analysis Unit",
+    label_de: "Analyseeinheit",
+  },
+  {
+    type: "conceptual_dataset",
+    label: "Conceptual Dataset",
+    label_de: "Konzeptioneller Datensatz",
+  },
+];
+
 // TODO: Refactor, tidy up a bit
 
+// TODO: Get this out of this structure.
+// This is a leftover from when the request was not a boolean request for multiple facets
 type FacetFilter = {
   terms: Record<string, string[]>;
 };
@@ -19,7 +40,7 @@ type FacetFilter = {
 export function SemanticVariableSearch({ language }: { language: string }) {
   const [results, setResults] = useState<Array<ReactNode>>([<li key={1} />]);
   const [facets, setFacets] = useState<Array<ReactNode>>([<div key={1} />]);
-  const [facetSearch, setFacetSearch] = useState<FacetFilter>({ terms: {} });
+  const [facetSearch, setFacetSearch] = useState<any>({ terms: {} });
   const [searching, setSearching] = useState<boolean>(false);
   useEffect(() => {
     getFacets(language, setFacets, setFacetSearch);
@@ -91,27 +112,27 @@ type FacetData = {
   type: string;
 };
 
-async function getAnalysisUnits() {
+async function getFacetContainer(facetType: FacetDataType) {
   const response = await fetch("/elastic/variables/_search", {
     method: "POST",
     body: JSON.stringify({
       size: 0,
       aggs: {
-        analysis_unit: {
+        [facetType.type]: {
           composite: {
             size: 100,
             sources: [
               {
                 label: {
                   terms: {
-                    field: "analysis_unit.label",
+                    field: `${facetType.type}.label`,
                   },
                 },
               },
               {
                 label_de: {
                   terms: {
-                    field: "analysis_unit.label_de",
+                    field: `${facetType.type}.label_de`,
                   },
                 },
               },
@@ -127,12 +148,12 @@ async function getAnalysisUnits() {
 
   const content = await response.json();
   const output: Array<FacetData> = [];
-  for (const bucket of content?.aggregations?.analysis_unit?.buckets) {
+  for (const bucket of content?.aggregations?.[facetType.type]?.buckets) {
     output.push({
       count: bucket.doc_count,
       label: bucket.key.label,
       label_de: bucket.key.label_de,
-      type: "analysis_unit",
+      type: facetType.type,
     });
   }
   return output;
@@ -145,15 +166,19 @@ async function getFacets(
 ) {
   const searchParams = new URLSearchParams(window.location.search);
   const facets: ReactNode[] = [];
-  const analysisUnits = await getAnalysisUnits();
-  const analysisUnitFacets: ReactNode[] = [];
-  analysisUnits.forEach((unit, index) => {
-    const checked = searchParams.getAll(unit.type).includes(unit.label);
-    analysisUnitFacets.push(
-      constructFacetItem(language, unit, index, checked, setFacetSearch),
-    );
-  });
-  facets.push(facetContainer(analysisUnitFacets, 1));
+  let index = 0;
+  for (const facet of FacetMetaData) {
+    const facetData = await getFacetContainer(facet);
+    const facetValues: ReactNode[] = [];
+    facetData.forEach((unit, index) => {
+      const checked = searchParams.getAll(unit.type).includes(unit.label);
+      facetValues.push(
+        constructFacetItem(language, unit, index, checked, setFacetSearch),
+      );
+    });
+    facets.push(facetContainer(language, facetValues, index, facet));
+    index = index + 1;
+  }
   setFacets(facets);
 }
 
@@ -241,10 +266,21 @@ function constructFacetItem(
   );
 }
 
-function facetContainer(facets: ReactNode[], key: number) {
+function facetContainer(
+  language: string,
+  facets: ReactNode[],
+  key: number,
+  facetType: FacetDataType,
+) {
   return (
     <fieldset className="sui-facet" key={key}>
-      <legend className="sui-facet__title">Analysis Unit</legend>
+      <legend
+        className="sui-facet__title"
+        data-en={facetType.label}
+        data-de={facetType.label_de}
+      >
+      {language === "de"? facetType.label_de : facetType.label}
+      </legend>
       <div className="sui-multi-checkbox-facet">{facets}</div>
     </fieldset>
   );
@@ -398,6 +434,11 @@ async function search(
   );
   const embeddingService = await response.json();
 
+  const filterSearch: any = []
+  for(const facetKey of Object.keys(facetSearch.terms)){
+    filterSearch.push({terms: {[facetKey]: facetSearch.terms[facetKey]}})
+  }
+
   const payload = {
     size: 20,
     knn: {
@@ -405,7 +446,7 @@ async function search(
       query_vector: embeddingService.embedding,
       k: 15,
       num_candidates: 100,
-      filter: facetSearch,
+      filter: {bool: {filter: filterSearch}},
     },
   };
 
