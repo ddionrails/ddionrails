@@ -434,6 +434,12 @@ async function search(
   );
   const embeddingService = await response.json();
 
+  if("detail" in embeddingService){
+    setResult([<></>]);
+    window.alert(`Too many requests. ${embeddingService["detail"]}`)
+    return;
+  }
+
   const filterSearch: any = []
   for(const facetKey of Object.keys(facetSearch.terms)){
     filterSearch.push({terms: {[facetKey]: facetSearch.terms[facetKey]}})

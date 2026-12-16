@@ -18,6 +18,7 @@ from rest_framework import viewsets
 from rest_framework.exceptions import NotAcceptable, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 from sentence_transformers import SentenceTransformer
 
@@ -51,7 +52,7 @@ class EmbeddingService:
     @classmethod
     def init_model(cls) -> SentenceTransformer:
        if cls.model is None:
-            try: 
+            try:
                 cls.model = SentenceTransformer(
                         "intfloat/multilingual-e5-large-instruct",
                         cache_folder="/var/model_cache/",
@@ -71,11 +72,14 @@ class EmbeddingService:
         return model.encode(content, normalize_embeddings=True).tolist()
 
 
+
+
+@method_decorator(cache_page(60 * 2), name="dispatch")
 class VariableSemanticSearch(APIView):
     permission_classes = []
+    throttle_classes = [AnonRateThrottle, UserRateThrottle]
 
 
-    @method_decorator(cache_page(60 * 2))
     def get(self, request):
 
         client = Elasticsearch(ELASTICSEARCH_FULL_HOST)
