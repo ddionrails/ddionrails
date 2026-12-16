@@ -47,7 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN npm install \
 	&& npm run build \
-	&& mv ${WEB_LIBRARY_SERV_DIR} ${WEB_LIBRARY} 
+	&& cp -r ${WEB_LIBRARY_SERV_DIR} ${WEB_LIBRARY} 
 
 FROM base
 
