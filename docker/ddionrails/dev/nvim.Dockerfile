@@ -124,6 +124,8 @@ RUN chown -R dev:dev /var/ddi_studies /var/model_cache /home/dev/.local /var/lib
 
 RUN chown -R dev:dev ${WEB_LIBRARY_BASE}
 
+RUN  pip install --no-cache-dir poetry poetry-plugin-export basedpyright
+
 USER dev
 
 ENTRYPOINT [ "bash", "/usr/src/entrypoint.sh" ]
