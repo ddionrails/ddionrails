@@ -1,6 +1,7 @@
 #!/bin/bash
 # Collect Admin stiling etc.
-mv ${WEB_LIBRARY}/* ${WEB_LIBRARY_SERV_DIR}/
+rm -rf ${WEB_LIBRARY_SERV_DIR}/*
+cp -r ${WEB_LIBRARY}/* ${WEB_LIBRARY_SERV_DIR}/
 python manage.py collectstatic --noinput
 chown -R django:django /usr/src/app/static
 

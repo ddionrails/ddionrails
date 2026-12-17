@@ -1,10 +1,12 @@
-FROM python:3.13-alpine3.20 AS base
+FROM node:22-slim AS node
 
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
+FROM python:3.13-slim AS base
 
-ENV DOCKER_APP_DIRECTORY /usr/src/app
-ENV WEB_LIBRARY /usr/src/app/distribution
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+ENV DOCKER_APP_DIRECTORY=/usr/src/app
+ENV WEB_LIBRARY=/usr/src/app/distribution
 ENV WEB_LIBRARY_BASE=/usr/src/app/static
 ENV WEB_LIBRARY_SERV_DIR=${WEB_LIBRARY_BASE}/dist
 
@@ -12,52 +14,78 @@ FROM base AS builder
 
 WORKDIR ${DOCKER_APP_DIRECTORY}
 
+COPY --from=node /usr/local /usr/local
+
 COPY --chown=root:root ./ ${DOCKER_APP_DIRECTORY}/
 
 # hadolint ignore=DL3003,DL3018
-RUN apk add --no-cache \
-    build-base \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    cmake \
+    curl \
+    gettext \
     git \
-    jpeg-dev \
-    nodejs \
-    npm \
-    postgresql-dev \
-    zlib-dev \
-    freetype-dev \
-    pkgconfig cairo-dev cairo \
-    && pip install --no-cache-dir --upgrade poetry poetry-plugin-export \
-    && poetry export --without-hashes -f requirements.txt > Requirements.txt \
-    && pip install --no-cache-dir -r Requirements.txt \
-    && pip uninstall -y poetry \
-    && rm Requirements.txt \
-    && npm ci \
-    && npm run build \
-    && rm -rf node_modules \
-    && mv ${WEB_LIBRARY_SERV_DIR} ${WEB_LIBRARY}
+    libcairo2 \
+    libcairo2-dev \
+    libfreetype6-dev \
+    libjpeg62-turbo-dev \
+    libluajit-5.1-dev \
+    libncurses-dev \
+    libpq-dev \
+    libreadline-dev \
+    libtool \
+    libuv1-dev \
+    lua5.3 \
+    pkg-config \
+    unzip \
+    zlib1g-dev \
+    tree-sitter-cli \
+	&& pip install --no-cache-dir poetry poetry-plugin-export \
+	&& poetry export --without dev --without-hashes -f requirements.txt > Requirements.txt \
+	&& pip install --no-cache-dir -r Requirements.txt 
+
+RUN npm install \
+	&& npm run build \
+	&& cp -r ${WEB_LIBRARY_SERV_DIR} ${WEB_LIBRARY} 
 
 FROM base
 
 WORKDIR ${DOCKER_APP_DIRECTORY}
 
-RUN addgroup -g 1000 -S django && \
-    adduser -u 1000 -G django -s /bin/bash -D django
+RUN groupadd -g 1000 django\
+    && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash django
 
-RUN apk add --no-cache \
-    bash \
-    cairo \
+
+# hadolint ignore=DL3003,DL3018
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
     git \
-    postgresql-libs \
-    && rm -rf /var/cache/apk/*
+    libcairo2 \
+    libpq5 \
+    libuv1 \
+    libncurses6 \
+    libreadline8 \
+    rsync \
+    && rm -rf /var/lib/apt/lists/* 
 
-COPY --chown=django:django --from=builder ${DOCKER_APP_DIRECTORY} ${DOCKER_APP_DIRECTORY}
+
+
+COPY --from=builder ${DOCKER_APP_DIRECTORY} ${DOCKER_APP_DIRECTORY}
+
 COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
+
+COPY --from=builder ${DOCKER_APP_DIRECTORY} ${DOCKER_APP_DIRECTORY}
+
+COPY --chown=django:django docker/ddionrails/entrypoint.sh ${DOCKER_APP_DIRECTORY}/
 
 RUN mkdir /var/ddi_studies
+RUN mkdir /var/model_cache
 RUN mkdir -p /var/lib/ddionrails/backup/
 
-RUN chown -R django:django /var/ddi_studies /var/lib/ddionrails/backup
+RUN chown -R django:django /var/ddi_studies /var/model_cache /var/lib/ddionrails/backup/
 
 RUN chown -R django:django ${WEB_LIBRARY_BASE}
 
-ENTRYPOINT [ "bash", "/usr/src/app/docker/ddionrails/entrypoint.sh" ]
+ENTRYPOINT [ "bash", "/usr/src/app/entrypoint.sh" ]
