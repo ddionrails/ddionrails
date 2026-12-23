@@ -1,4 +1,4 @@
-FROM node:22-slim AS node
+FROM node:26-slim AS node
 
 FROM python:3.13-slim AS base
 
